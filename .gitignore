@@ -32,12 +32,19 @@ dist/
 # Generated experiment, training and grading output
 /PJ1/jev/results/
 /PJ2/checkpoints/
+*.test_output
 recorded-game-*
 gradescope_response.json
 edx_response.html
 edx_grade
 *.log
 tmp/
+
+# Local outputs from the PJ3 benchmark, sampling and frame export commands
+/timings.json
+/pj3/**/timings.json
+/pj3/**/population.csv
+/pj3/**/frames/frame_*.ps
 
 # LaTeX build artifacts (keep report sources and final PDFs)
 *.aux

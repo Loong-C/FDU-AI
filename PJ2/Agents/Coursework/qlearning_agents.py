@@ -48,6 +48,8 @@ class QLearningAgent(ReinforcementAgent):
           or the Q node value otherwise
         """
         "*** YOUR CODE HERE ***"
+        if (state, action) not in self.qvalues:
+            return 0.0
         return self.qvalues[(state, action)]
 
     def computeActionAndValueFromQValues(self, state):
@@ -61,14 +63,16 @@ class QLearningAgent(ReinforcementAgent):
         if not actions:
             return None, 0.0
         else:
-            best_action = None
+            best_actions = []
             best_value = float('-inf')
             for action in actions:
                 q_value = self.getQValue(state, action)
                 if q_value > best_value:
                     best_value = q_value
-                    best_action = action
-            return best_action, best_value
+                    best_actions = [action]
+                elif q_value == best_value:
+                    best_actions.append(action)
+            return random.choice(best_actions), best_value
 
     def getAction(self, state):
         """
@@ -107,6 +111,7 @@ class QLearningAgent(ReinforcementAgent):
         next_value = self.getValue(nextState)
         target = reward + gamma * next_value
         self.qvalues[(state, action)] = Q + alpha * (target - Q)
+
     def getPolicy(self, state):
         return self.computeActionAndValueFromQValues(state)[0]
 
