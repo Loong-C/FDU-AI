@@ -149,5 +149,30 @@ class GreedyBustersAgent(BustersAgent):
             [beliefs for i, beliefs in enumerate(self.ghostBeliefs)
              if livingGhosts[i+1]]
         "*** YOUR CODE HERE ***"
-        raiseNotDefined()
+        target = None
+        nearest_distance = float("inf")
+
+        for beliefs in livingGhostPositionDistributions:
+            likely_position = beliefs.argMax()
+            distance = self.distancer.getDistance(pacmanPosition, likely_position)
+
+            if distance < nearest_distance:
+                nearest_distance = distance
+                target = likely_position
+
+        if target is None:
+            return Directions.STOP
+
+        best_action = Directions.STOP
+        best_distance = float("inf")
+
+        for action in legal:
+            next_position = Actions.getSuccessor(pacmanPosition, action)
+            distance = self.distancer.getDistance(next_position, target)
+
+            if distance < best_distance:
+                best_distance = distance
+                best_action = action
+
+        return best_action
         "*** END YOUR CODE HERE ***"

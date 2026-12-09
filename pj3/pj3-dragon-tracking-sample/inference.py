@@ -101,7 +101,13 @@ def inferenceByEnumeration(bayesNet: bn, queryVariables: List[str], evidenceDict
     eliminationVariables = (bayesNet.variablesSet() - evidenceVariablesSet) - queryVariablesSet
 
     "*** YOUR CODE HERE ***"
-    raiseNotDefined()
+    factors = bayesNet.getAllCPTsWithEvidence(evidenceDict)
+    joint = joinFactors(factors)
+
+    for variable in sorted(eliminationVariables):
+        joint = eliminate(joint, variable)
+
+    return normalize(joint)
     "*** END YOUR CODE HERE ***"
 
 ########### ########### ###########
@@ -159,7 +165,14 @@ def inferenceByVariableEliminationWithCallTracking(callTrackingList=None):
             eliminationOrder = sorted(list(eliminationVariables))
 
         "*** YOUR CODE HERE ***"
-        raiseNotDefined()
+        factors = bayesNet.getAllCPTsWithEvidence(evidenceDict)
+        for variable in eliminationOrder:
+            remaining, joined = joinFactorsByVariable(factors, variable)
+            reduced = eliminate(joined, variable)
+            remaining.append(reduced)
+            factors = remaining
+
+        return normalize(joinFactors(factors))
         "*** END YOUR CODE HERE ***"
 
     return inferenceByVariableElimination
@@ -299,7 +312,12 @@ class DiscreteDistribution(dict):
         {}
         """
         "*** YOUR CODE HERE ***"
-        raiseNotDefined()
+        total = self.total()
+        if total == 0:
+            return
+
+        for key in self:
+            self[key] /= total
         "*** END YOUR CODE HERE ***"
 
     def sample(self):
@@ -324,7 +342,14 @@ class DiscreteDistribution(dict):
         0.0
         """
         "*** YOUR CODE HERE ***"
-        raiseNotDefined()
+        total_weight = self.total()
+        point = random.random()
+        boundary = 0
+
+        for position, weight in self.items():
+            boundary += weight/total_weight
+            if point < boundary:
+                return position
         "*** END YOUR CODE HERE ***"
 
 
@@ -399,7 +424,19 @@ class InferenceModule:
         Return the probability P(noisyDistance | pacmanPosition, ghostPosition).
         """
         "*** YOUR CODE HERE ***"
-        raiseNotDefined()
+        # 这一次的猜想是：龙在监狱里。
+        if ghostPosition == jailPosition:
+            if noisyDistance is None:
+                return 1.0
+            else:
+                return 0.0
+        else:
+            if noisyDistance is None:
+                return 0.0
+
+        # 普通格子 + 数字读数：计算这个猜想产生当前读数的概率。
+        distance = manhattanDistance(pacmanPosition, ghostPosition)
+        return busters.getObservationProbability(noisyDistance, distance)
         "*** END YOUR CODE HERE ***"
 
     def setGhostPosition(self, gameState, ghostPosition, index):
@@ -512,7 +549,17 @@ class ExactInference(InferenceModule):
         position is known.
         """
         "*** YOUR CODE HERE ***"
-        raiseNotDefined()
+        hero_position = gameState.getPacmanPosition()
+        jail_position = self.getJailPosition()
+
+        for position in self.allPositions:
+            old_probability = self.beliefs[position]
+
+            observation_probability = self.getObservationProb(
+                observation, hero_position, position, jail_position
+            )
+
+            self.beliefs[position] = old_probability * observation_probability
         "*** END YOUR CODE HERE ***"
         self.beliefs.normalize()
     
@@ -530,7 +577,17 @@ class ExactInference(InferenceModule):
         current position is known.
         """
         "*** YOUR CODE HERE ***"
-        raiseNotDefined()
+        new_beliefs = DiscreteDistribution()
+
+        for old_position in self.allPositions:
+            old_probability = self.beliefs[old_position]
+            if old_probability == 0:
+                continue
+            next_positions = self.getPositionDistribution(gameState, old_position)
+            for new_position, move_probability in next_positions.items():
+                new_beliefs[new_position] += old_probability * move_probability
+
+        self.beliefs = new_beliefs
         "*** END YOUR CODE HERE ***"
 
     def getBeliefDistribution(self):
@@ -559,7 +616,10 @@ class ParticleFilter(InferenceModule):
         """
         self.particles = []
         "*** YOUR CODE HERE ***"
-        raiseNotDefined()
+        for i in range(self.numParticles):
+            index = i % len(self.legalPositions)
+            position = self.legalPositions[index]
+            self.particles.append(position)
         "*** END YOUR CODE HERE ***"
 
     def getBeliefDistribution(self):
@@ -571,7 +631,13 @@ class ParticleFilter(InferenceModule):
         This function should return a normalized distribution.
         """
         "*** YOUR CODE HERE ***"
-        raiseNotDefined()
+        beliefs = DiscreteDistribution()
+
+        for position in self.particles:
+            beliefs[position] += 1
+
+        beliefs.normalize()
+        return beliefs
         "*** END YOUR CODE HERE ***"
 
     def observeUpdate(self, observation: int, gameState: busters.GameState):
@@ -587,7 +653,30 @@ class ParticleFilter(InferenceModule):
         the DiscreteDistribution may be useful.
         """
         "*** YOUR CODE HERE ***"
-        raiseNotDefined()
+        jail_position = self.getJailPosition()
+
+        if observation is None:
+            self.particles = [jail_position] * self.numParticles
+            return
+
+        hero_position = gameState.getPacmanPosition()
+        weights = DiscreteDistribution()
+
+        for position in self.particles:
+            likelihood = self.getObservationProb(
+                observation, hero_position, position, jail_position
+            )
+            weights[position] += likelihood
+
+        if weights.total() == 0:
+            self.initializeUniformly(gameState)
+            return
+
+        new_particles = []
+        for _ in range(self.numParticles):
+            new_particles.append(weights.sample())
+
+        self.particles = new_particles
         "*** END YOUR CODE HERE ***"
 
     def elapseTime(self, gameState):
@@ -596,7 +685,19 @@ class ParticleFilter(InferenceModule):
         gameState.
         """
         "*** YOUR CODE HERE ***"
-        raiseNotDefined()
+        jail_position = self.getJailPosition()
+        new_particles = []
+
+        for old_position in self.particles:
+            if old_position == jail_position:
+                new_position = jail_position
+            else:
+                moves = self.getPositionDistribution(gameState, old_position)
+                new_position = moves.sample()
+
+            new_particles.append(new_position)
+
+        self.particles = new_particles
         "*** END YOUR CODE HERE ***"
 
 
