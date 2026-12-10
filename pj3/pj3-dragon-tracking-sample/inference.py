@@ -104,7 +104,7 @@ def inferenceByEnumeration(bayesNet: bn, queryVariables: List[str], evidenceDict
     factors = bayesNet.getAllCPTsWithEvidence(evidenceDict)
     joint = joinFactors(factors)
 
-    for variable in sorted(eliminationVariables):
+    for variable in eliminationVariables:
         joint = eliminate(joint, variable)
 
     return normalize(joint)
@@ -424,7 +424,6 @@ class InferenceModule:
         Return the probability P(noisyDistance | pacmanPosition, ghostPosition).
         """
         "*** YOUR CODE HERE ***"
-        # 这一次的猜想是：龙在监狱里。
         if ghostPosition == jailPosition:
             if noisyDistance is None:
                 return 1.0
@@ -434,7 +433,6 @@ class InferenceModule:
             if noisyDistance is None:
                 return 0.0
 
-        # 普通格子 + 数字读数：计算这个猜想产生当前读数的概率。
         distance = manhattanDistance(pacmanPosition, ghostPosition)
         return busters.getObservationProbability(noisyDistance, distance)
         "*** END YOUR CODE HERE ***"

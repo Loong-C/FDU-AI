@@ -37,7 +37,31 @@ def sample_population(bayes_net, n, seed):
     Use a local random.Random(seed). Values with zero weight cannot be drawn.
     """
     "*** YOUR CODE HERE ***"
-    raiseNotDefined()
+    rng = random.Random(seed)
+    variables = bayes_net.linearizeVariables()
+    domains = bayes_net.variableDomainsDict()
+    rows = []
+    for _ in range(n):
+        row = {}
+        for variable in variables:
+            cpt = bayes_net.getCPT(variable)
+            values = domains[variable]
+            for value in values:
+                assignment = dict(row)
+                assignment[variable] = values[0]
+                p0 = cpt.getProbability(assignment)
+
+                assignment = dict(row)
+                assignment[variable] = values[1]
+                p1 = cpt.getProbability(assignment)
+
+                p0 = p0 / (p0 + p1)
+                if rng.random() < p0:
+                    row[variable] = values[0]
+                else:
+                    row[variable] = values[1]
+            rows.append(row)
+    return rows
     "*** END YOUR CODE HERE ***"
 
 
