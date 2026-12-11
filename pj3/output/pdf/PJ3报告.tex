@@ -1,0 +1,380 @@
+% !TEX program = xelatex
+% 在本目录使用 XeLaTeX 编译。autograder.png 与本文件同目录。
+% Q10 使用同目录下裁切后的原始笔迹文件 Q10手写.pdf。
+\documentclass[UTF8,fontset=fandol,a4paper,11pt]{ctexart}
+\usepackage[left=23mm,right=23mm,top=20mm,bottom=21mm]{geometry}
+\usepackage{amsmath,amssymb,booktabs,tabularx,array}
+\usepackage{graphicx,xcolor,listings}
+\usepackage[hidelinks]{hyperref}
+\hypersetup{pdftitle={人工智能 PJ3：贝叶斯网络实验报告},pdfauthor={陈家龙、刘俊彦}}
+\setlength{\parindent}{2em}
+\setlength{\parskip}{2pt}
+\setlength{\emergencystretch}{2em}
+\linespread{1.08}
+\setlength{\abovedisplayskip}{6pt plus 2pt minus 2pt}
+\setlength{\belowdisplayskip}{6pt plus 2pt minus 2pt}
+\setlength{\tabcolsep}{6pt}
+\ctexset{
+  section={format=\large\bfseries,beforeskip=12pt,afterskip=5pt},
+  subsection={format=\normalsize\bfseries,beforeskip=8pt,afterskip=3pt},
+  subsubsection={format=\small\bfseries,indent=2em,beforeskip=4pt,afterskip=2pt}
+}
+\pagestyle{plain}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\lstset{
+  language=Python,
+  basicstyle=\ttfamily\footnotesize,
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+  backgroundcolor=\color{black!4},
+  keywordstyle=\bfseries,
+  commentstyle=\color{black!65},
+  aboveskip=5pt,
+  belowskip=5pt,
+  xleftmargin=7pt,
+  xrightmargin=7pt,
+  framexleftmargin=7pt,
+  framexrightmargin=7pt,
+  breaklines=true
+}
+\begin{document}
+
+\begin{center}
+  {\LARGE\bfseries 人工智能 PJ3：贝叶斯网络实验报告}\par
+  \vspace{4pt}
+\end{center}
+\vspace{-2pt}
+\begin{center}
+  \begin{tabularx}{0.95\linewidth}{>{\centering\arraybackslash}p{28mm} >{\centering\arraybackslash}p{38mm} Y}
+    \toprule
+    姓名 & 学号 & 分工 \\
+    \midrule
+    \rule{0pt}{2mm} 陈家龙 & 24300980041 & Q1、Q2、Q4、Q5、Q7、Q8、Q9 \\
+    \rule{0pt}{7mm} 刘俊彦 & 24300980021 & Q3、Q6、Q10 手写题、撰写报告 \\
+    \bottomrule
+  \end{tabularx}
+\end{center}
+
+\section{课上核心算法}
+
+\subsection{Q1：枚举推理}
+
+\code{inferenceByEnumeration} 先用证据限制各 CPT 的变量域，再把全部因子连接起来。随后对既非查询变量、也非证据变量的隐藏变量逐个求和，最后归一化，得到条件分布 $P(Q\mid e)$。
+\[
+  P(Q\mid e)=\alpha\sum_Z\prod_i P(X_i\mid\mathrm{Pa}(X_i)),
+\]
+其中 $Z$ 为隐藏变量，$\alpha$ 为归一化系数。代码里的 \code{eliminationVariables} 由网络变量集合减去查询变量和证据变量得到。
+\begin{lstlisting}
+factors = bayesNet.getAllCPTsWithEvidence(evidenceDict)
+joint = joinFactors(factors)
+for variable in eliminationVariables:
+    joint = eliminate(joint, variable)
+return normalize(joint)
+\end{lstlisting}
+
+\subsection{Q2：变量消元}
+
+\code{inferenceByVariableElimination} 每次只连接含有当前消元变量的因子，对这个变量求和后，把结果放回因子列表。这样可以在计算中途消去隐藏变量，减小中间因子的规模。若未给消元顺序，代码将隐藏变量排序后依次处理。所有隐藏变量处理完后，再连接剩余因子并归一化。
+\begin{lstlisting}
+factors = bayesNet.getAllCPTsWithEvidence(evidenceDict)
+for variable in eliminationOrder:
+    remaining, joined = joinFactorsByVariable(factors, variable)
+    reduced = eliminate(joined, variable)
+    remaining.append(reduced)
+    factors = remaining
+return normalize(joinFactors(factors))
+\end{lstlisting}
+连接和消元沿用框架中带调用记录的函数。当前因子实现支持消去最后一个非条件变量，因此产生的常数因子也会保留。
+
+\newpage
+\subsection{Q3：贝叶斯网络人群采样}
+
+人群模型包含成年、全职就业、线上办理三个二值属性，依赖关系为
+\[
+  \mathrm{Adult}\longrightarrow\mathrm{FullTime}\longrightarrow\mathrm{Online}.
+\]
+\code{sample\_population} 用局部的 \code{random.Random(seed)} 生成随机数，按拓扑顺序逐个采样变量。采样某个变量时，父节点已经有了取值，因此可以查出该条件下各候选值的概率，再按这些概率抽取一个值。一条记录的全部变量都确定后，才把它加入结果列表。
+
+\begin{lstlisting}
+def sample_population(bayes_net, n, seed):
+    rng = random.Random(seed)
+    variables = bayes_net.linearizeVariables()
+    domains = bayes_net.variableDomainsDict()
+    rows = []
+    for _ in range(n):
+        row = {}
+        for variable in variables:
+            cpt = bayes_net.getCPT(variable)
+            values = domains[variable]
+            weights = []
+            for value in values:
+                assignment = dict(row)
+                assignment[variable] = value
+                weights.append(cpt.getProbability(assignment))
+            row[variable] = rng.choices(values, weights=weights, k=1)[0]
+        rows.append(row)
+    return rows
+\end{lstlisting}
+
+条件概率表给出 $P(\mathrm{FullTime}=1\mid\mathrm{Adult}=0)=0$，所以采到未成年人后，全职就业这一项必为 0。若三个属性按各自的边缘概率独立采样，就会丢掉这条约束。两种采样方法的实际比例放在最后的结果部分。
+
+\section{课后实现}
+
+\subsection{Q4：两种推理方法的复杂度}
+
+设有 $n$ 条恶龙，每条有 $M=8$ 个候选位置。枚举实现先连接全部因子，中间联合表包含 $M^n$ 个位置组合，存储规模随 $n$ 指数增长，遍历表项时还要处理多个因子和变量。
+
+变量消元利用了各条恶龙分支之间的独立关系。给定勇士位置和雷达读数后，每条非查询恶龙的先验与观测因子可以在本分支内连接、求和，主要概率运算量约为 $nM$。程序还需扫描因子列表、复制赋值字典，因此实际耗时也受这些操作影响。计时设置与结果见最后一章。
+
+\newpage
+\subsection{Q5：离散分布与观测概率}
+
+\code{DiscreteDistribution.normalize} 先求所有权重之和，再逐项除以总和，直接修改原分布。空分布和全零分布的总和为 0，此时直接返回。
+\begin{lstlisting}
+def normalize(self):
+    total = self.total()
+    if total == 0:
+        return
+    for key in self:
+        self[key] /= total
+\end{lstlisting}
+
+\code{sample} 在 $[0,1)$ 中抽一个随机数，按各项权重所占的比例累加区间，返回随机数落入的那一项。输入可以尚未归一化，但总权重必须大于 0。
+\begin{lstlisting}
+def sample(self):
+    total_weight = self.total()
+    point = random.random()
+    boundary = 0
+    for position, weight in self.items():
+        boundary += weight/total_weight
+        if point < boundary:
+            return position
+\end{lstlisting}
+
+\code{getObservationProb} 先处理监狱位置。恶龙在监狱时，只有 \code{None} 读数的概率为 1；恶龙在地图上时，\code{None} 的概率为 0。对于普通读数，先算勇士与恶龙的曼哈顿距离，再调用传感器模型取得读数的概率。
+\begin{lstlisting}
+if ghostPosition == jailPosition:
+    if noisyDistance is None:
+        return 1.0
+    else:
+        return 0.0
+else:
+    if noisyDistance is None:
+        return 0.0
+distance = manhattanDistance(pacmanPosition, ghostPosition)
+return busters.getObservationProbability(noisyDistance, distance)
+\end{lstlisting}
+
+\subsection{Q6：根据观测更新信念}
+
+\code{ExactInference.observeUpdate} 遍历包含监狱在内的所有可能位置，将该位置的原概率乘以观测似然，然后统一归一化。设 $\bar b_t$ 为观测前的预测分布，$b_t$ 为观测后的信念分布，$h_t$ 为勇士当前位置，则有
+\[
+  b_t(x)=\alpha P(o_t\mid h_t,x)\,\bar b_t(x).
+\]
+\begin{lstlisting}
+hero_position = gameState.getPacmanPosition()
+jail_position = self.getJailPosition()
+for position in self.allPositions:
+    old_probability = self.beliefs[position]
+    observation_probability = self.getObservationProb(
+        observation, hero_position, position, jail_position
+    )
+    self.beliefs[position] = old_probability * observation_probability
+self.beliefs.normalize()
+\end{lstlisting}
+
+\newpage
+\subsection{Q7：根据时间步预测信念}
+
+\code{ExactInference.elapseTime} 将每个旧位置的概率，按照移动模型分配到各个新位置。同一个新位置可能从多个旧位置到达，因此需要把这些概率相加。
+\[
+  \bar b_{t+1}(x')=\sum_x P(x'\mid x,\text{gameState})\,b_t(x).
+\]
+计算时跳过概率为 0 的旧位置，减少转移分布的查询。所有结果先写入新分布，全部算完后再替换旧分布，保证这一步的预测都来自同一时刻。
+\begin{lstlisting}
+new_beliefs = DiscreteDistribution()
+for old_position in self.allPositions:
+    old_probability = self.beliefs[old_position]
+    if old_probability == 0:
+        continue
+    next_positions = self.getPositionDistribution(gameState, old_position)
+    for new_position, move_probability in next_positions.items():
+        new_beliefs[new_position] += old_probability * move_probability
+self.beliefs = new_beliefs
+\end{lstlisting}
+
+\subsection{Q8：根据精确推理选择动作}
+
+\code{GreedyBustersAgent} 的 \code{chooseAction} 先从每条尚未捕获的恶龙的信念分布中取出概率最大的位置，再用迷宫距离选出离勇士最近的目标。随后遍历合法动作，选择使下一位置最接近这个目标的动作。比较时只在距离严格变小时替换，因此并列时保留先遇到的选项。没有剩余目标时返回停步。
+\begin{lstlisting}
+target = None
+nearest_distance = float("inf")
+for beliefs in livingGhostPositionDistributions:
+    likely_position = beliefs.argMax()
+    distance = self.distancer.getDistance(pacmanPosition, likely_position)
+    if distance < nearest_distance:
+        nearest_distance = distance
+        target = likely_position
+if target is None:
+    return Directions.STOP
+
+best_action = Directions.STOP
+best_distance = float("inf")
+for action in legal:
+    next_position = Actions.getSuccessor(pacmanPosition, action)
+    distance = self.distancer.getDistance(next_position, target)
+    if distance < best_distance:
+        best_distance = distance
+        best_action = action
+return best_action
+\end{lstlisting}
+
+\newpage
+\subsection{Q9：粒子滤波}
+
+\code{ParticleFilter} 用 \code{numParticles} 个位置样本近似信念分布。\code{initializeUniformly} 先清空旧粒子列表，再按合法位置顺序循环放置粒子。各位置的粒子数最多相差 1。
+
+\code{getBeliefDistribution} 统计各位置的粒子数并归一化，得到相应的位置概率。
+\begin{lstlisting}
+def initializeUniformly(self, gameState):
+    self.particles = []
+    for i in range(self.numParticles):
+        index = i % len(self.legalPositions)
+        position = self.legalPositions[index]
+        self.particles.append(position)
+
+def getBeliefDistribution(self):
+    beliefs = DiscreteDistribution()
+    for position in self.particles:
+        beliefs[position] += 1
+    beliefs.normalize()
+    return beliefs
+\end{lstlisting}
+
+\code{observeUpdate} 收到 \code{None} 时将全部粒子移入监狱。普通读数下，逐个粒子计算观测似然，并按位置累计权重。同一位置的粒子越多，该位置的总权重越大。若所有权重为 0，就重新均匀初始化；否则按权重重新抽取相同数量的粒子。
+\begin{lstlisting}
+jail_position = self.getJailPosition()
+if observation is None:
+    self.particles = [jail_position] * self.numParticles
+    return
+hero_position = gameState.getPacmanPosition()
+weights = DiscreteDistribution()
+for position in self.particles:
+    likelihood = self.getObservationProb(
+        observation, hero_position, position, jail_position
+    )
+    weights[position] += likelihood
+if weights.total() == 0:
+    self.initializeUniformly(gameState)
+    return
+new_particles = []
+for _ in range(self.numParticles):
+    new_particles.append(weights.sample())
+self.particles = new_particles
+\end{lstlisting}
+
+\code{elapseTime} 为每个粒子分别采样下一位置，即使多个粒子位于同一格，也各自抽样。监狱中的粒子留在原位。结果用新列表收集，最后一次性替换。
+\begin{lstlisting}
+jail_position = self.getJailPosition()
+new_particles = []
+for old_position in self.particles:
+    if old_position == jail_position:
+        new_position = jail_position
+    else:
+        moves = self.getPositionDistribution(gameState, old_position)
+        new_position = moves.sample()
+    new_particles.append(new_position)
+self.particles = new_particles
+\end{lstlisting}
+
+\clearpage
+\section{自动评分结果}
+
+\subsection{代码评分}
+
+在 Windows、Python 3.13.9 环境下，从 \code{pj3-dragon-tracking-sample} 目录执行 \code{python autograder.py --no-graphics}，自动评分总分为 23/23。评分器沿用了部分旧题号，与本报告采用的作业题号对应如下。
+
+\begin{center}
+  \small
+  \renewcommand{\arraystretch}{1.15}
+  \begin{tabularx}{0.9\linewidth}{@{}l l Y r@{}}
+    \toprule
+    评分器 & 作业题号 & 内容 & 得分 \\
+    \midrule
+    \code{q1} & Q1 & 枚举推理 & 5/5 \\
+    \code{q2} & Q2 & 变量消元 & 5/5 \\
+    \code{q3} & Q5 & 离散分布与观测概率 & 2/2 \\
+    \code{q4} & Q6 & 根据观测更新信念 & 2/2 \\
+    \code{q5} & Q7 & 根据时间步预测信念 & 2/2 \\
+    \code{q6} & Q8 & 根据精确推理选择动作 & 3/3 \\
+    \code{q7} & Q9 & 粒子滤波 & 4/4 \\
+    \bottomrule
+  \end{tabularx}
+\end{center}
+
+Q8 的 10 局游戏全部获胜，得分均超过 700，平均得分为 763.3。Q9 的均匀初始化、分布转换、观测重采样、捕获处理、全零权重恢复、时间预测和多步追踪七组用例均通过。
+
+\begin{figure}[!h]
+  \centering
+  \includegraphics[width=0.65\linewidth]{autograder.png}
+  \caption{自动评分输出}
+\end{figure}
+
+\clearpage
+\subsection{Q3：人群采样对照}
+
+运行 \code{python -m unittest discover -s test\_cases/population\_sampling}，三个测试全部通过。随后执行
+\begin{quote}
+\small\ttfamily python populationSampling.py --samples 20000 --seed 42 --exact
+\end{quote}
+两种方法各生成 20,000 条记录，结果如下。
+\begin{center}
+  \small
+  \renewcommand{\arraystretch}{1.2}
+  \begin{tabularx}{0.95\linewidth}{@{}Y r r@{}}
+    \toprule
+    方法 & 未成年且全职 & $P(\mathrm{FullTime}=1\mid\mathrm{Online}=1)$ \\
+    \midrule
+    贝叶斯网络前向采样 & 0.00\% & 76.69\% \\
+    独立边缘采样 & 11.64\% & 44.93\% \\
+    \bottomrule
+  \end{tabularx}
+\end{center}
+独立采样按各属性的边缘概率分别生成记录。理论上，未成年概率为 0.25，全职概率为 $0.75\times0.60=0.45$，所以同时出现这两个属性的概率为 $0.25\times0.45=11.25\%$。前向采样则按条件概率生成全职属性，未成年时该概率为 0，因此没有出现这种记录。
+
+变量消元计算的精确后验为
+\[
+  P(\mathrm{FullTime}=1\mid\mathrm{Online}=1)
+  =\frac{0.45\times0.80}{0.45\times0.80+0.55\times0.20}
+  =\frac{36}{47}\approx76.60\%.
+\]
+前向采样的估计与它接近。独立采样没有保留就业与线上办理之间的依赖，所以其条件频率仍接近全职就业的边缘概率 45\%。
+
+\subsection{Q4：推理耗时对比}
+
+执行 \code{benchmark\_inference.py}，设置 \code{--ns 1 2 3 4 5 --repeats 7}。实验固定勇士位置、每条恶龙的 8 个候选位置及均匀先验，雷达读数均为 2，查询第一条恶龙的位置。每个算法在各组中重复 7 次，取推理调用耗时的中位数。网络构造时间不计入，后验一致性检查的容差为 $10^{-9}$。
+\begin{center}
+  \small
+  \renewcommand{\arraystretch}{1.18}
+  \begin{tabular}{@{}r r r c@{}}
+    \toprule
+    恶龙数量 & 枚举推理 / ms & 变量消元 / ms & 后验一致性 \\
+    \midrule
+    1 & 0.907 & 0.855 & PASS \\
+    2 & 2.185 & 1.666 & PASS \\
+    3 & 11.051 & 2.385 & PASS \\
+    4 & 93.658 & 3.132 & PASS \\
+    5 & 935.324 & 4.168 & PASS \\
+    \bottomrule
+  \end{tabular}
+\end{center}
+从 3 条增加到 4 条、再到 5 条恶龙时，枚举耗时分别增加约 8.5 倍和 10.0 倍，与联合表规模每次扩大 8 倍的趋势相符。变量消元始终在各分支内处理较小因子，耗时增长平缓，5 条恶龙时约为枚举方法的 $1/224$。两种算法的后验结果均通过一致性检查。
+
+\clearpage
+\section*{Q10：贝叶斯网络与隐马尔可夫模型综合}
+
+\noindent\includegraphics[width=\linewidth]{Q10手写.pdf}\par
+
+\end{document}
